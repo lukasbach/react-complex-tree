@@ -128,6 +128,12 @@ export const UncontrolledTreeEnvironment = React.forwardRef<
       onDrop={async (items, target) => {
         const promises: Promise<void>[] = [];
         const itemsIndices = items.map(i => i.index);
+        const moved = new Set(itemsIndices);
+        const destination =
+          target.targetType === 'between-items'
+            ? target.parentItem
+            : target.targetItem;
+        const sources = new Map<TreeItemIndex, TreeItemIndex[]>();
         let itemsPriorToInsertion = 0;
 
         // move old items out
@@ -154,43 +160,32 @@ export const UncontrolledTreeEnvironment = React.forwardRef<
             return;
           }
 
-          if (
-            (target.targetType === 'item' || target.targetType === 'root') &&
-            target.targetItem !== parent.index
+          if (parent.index !== destination) {
+            sources.set(parent.index, parent.children);
+          } else if (
+            target.targetType === 'between-items' &&
+            parent.children.indexOf(item.index) < target.childIndex
           ) {
-            promises.push(
-              dataProvider.onChangeItemChildren(
-                parent.index,
-                parent.children.filter(child => child !== item.index)
-              )
-            );
-          }
-
-          if (target.targetType === 'between-items') {
-            if (target.parentItem === parent.index) {
-              const newParent = currentItems[target.parentItem];
-              const isOldItemPriorToNewItem =
-                ((newParent.children ?? []).findIndex(
-                  child => child === item.index
-                ) ?? Infinity) < target.childIndex;
-              itemsPriorToInsertion += isOldItemPriorToNewItem ? 1 : 0;
-            } else {
-              promises.push(
-                dataProvider.onChangeItemChildren(
-                  parent.index,
-                  parent.children.filter(child => child !== item.index)
-                )
-              );
-            }
+            itemsPriorToInsertion += 1;
           }
         }
+
+        // Providers may return snapshots. Write each source's final children once.
+        sources.forEach((children, parent) => {
+          promises.push(
+            dataProvider.onChangeItemChildren(
+              parent,
+              children.filter(child => !moved.has(child))
+            )
+          );
+        });
 
         // insert new items
         if (target.targetType === 'item' || target.targetType === 'root') {
           promises.push(
             dataProvider.onChangeItemChildren(target.targetItem, [
               ...(currentItems[target.targetItem].children ?? []).filter(
-                i => !itemsIndices.includes(i)
+                i => !moved.has(i)
               ),
               ...itemsIndices,
             ])
@@ -198,7 +193,7 @@ export const UncontrolledTreeEnvironment = React.forwardRef<
         } else {
           const newParent = currentItems[target.parentItem];
           const newParentChildren = [...(newParent.children ?? [])].filter(
-            c => !itemsIndices.includes(c)
+            c => !moved.has(c)
           );
           newParentChildren.splice(
             target.childIndex - itemsPriorToInsertion,
