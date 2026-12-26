@@ -185,6 +185,50 @@ describe('dnd basics', () => {
   });
 
   describe('dragging multiple items', () => {
+    it('removes siblings together when the provider returns copies', async () => {
+      const test = new TestUtil();
+      const provider = test.dataProvider;
+      const getItem = provider.getTreeItem.bind(provider);
+      provider.getTreeItem = async id => ({ ...(await getItem(id)) });
+      const change = jest.spyOn(provider, 'onChangeItemChildren');
+      await test.renderOpenTree();
+      await test.selectItems('aab', 'aac');
+      await test.startDrag('aab');
+      await test.dragOver('target-parent');
+      await test.drop();
+
+      await test.expectVisibleItemContents('aa', ['aaa', 'aad']);
+      await test.expectVisibleItemContents('target-parent', [
+        'before',
+        'target',
+        'after',
+        'aab',
+        'aac',
+      ]);
+      expect(change).toHaveBeenCalledTimes(2);
+    });
+
+    it('updates each source once when dropping between items', async () => {
+      const test = await new TestUtil().renderOpenTree();
+      const change = jest.spyOn(test.dataProvider, 'onChangeItemChildren');
+      await test.selectItems('aab', 'aac', 'abb');
+      await test.startDrag('aab');
+      await test.dragOver('target', 'top');
+      await test.drop();
+
+      expect(change).toHaveBeenCalledTimes(3);
+      expect(change).toHaveBeenCalledWith('aa', ['aaa', 'aad']);
+      expect(change).toHaveBeenCalledWith('ab', ['aba', 'abc', 'abd']);
+      await test.expectVisibleItemContents('target-parent', [
+        'before',
+        'aab',
+        'aac',
+        'abb',
+        'target',
+        'after',
+      ]);
+    });
+
     it('drag items into another folder', async () => {
       const test = await new TestUtil().renderOpenTree();
       await test.selectItems('aab', 'aac', 'aad');
